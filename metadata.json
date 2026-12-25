@@ -1,0 +1,6 @@
+{
+  "name": "DigitVision AI",
+  "description": "Handwritten digit recognition system using a Convolutional Neural Network trained on MNIST with a React, Tailwind CSS, Chart.js frontend and Python Flask TensorFlow/Keras backend.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

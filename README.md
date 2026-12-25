@@ -1,11 +1,147 @@
-<div align="center">
+# DigitVision AI — Handwritten Digit Recognition System
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+An end-to-end AI/ML internship project that classifies handwritten digits (`0–9`) using a Convolutional Neural Network (CNN) trained on the **MNIST** dataset with TensorFlow/Keras, served via a Python Flask REST API, and visualized in a React + Tailwind CSS + Chart.js dashboard.
 
-  <h1>Built with AI Studio</h2>
+> **Important Note on Live Execution:** Because Python TensorFlow/Flask runtimes are unavailable in browser-only preview sandboxes, **no predictions or accuracy metrics are hardcoded**. Connect this frontend to your locally running Flask API to see real CNN predictions and real evaluation metrics computed from `digit_model.keras`.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+---
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Project Structure
 
-</div>
+```
+DigitVision-AI/
+├── backend/
+│   ├── preprocessing.py      # Shared MNIST grayscale, polarity, bbox crop & CoM centering
+│   ├── train_model.py        # CNN architecture, MNIST training, evaluation & model export
+│   ├── app.py                # Flask REST API (/api/health, /api/predict, /api/metrics)
+│   ├── test_api.py           # Pytest unit & integration tests
+│   ├── requirements.txt      # Python dependencies
+│   ├── digit_model.keras     # Generated after running train_model.py
+│   └── model_metrics.json    # Real test accuracy, loss, curves & confusion matrix
+├── src/                      # React + Tailwind CSS + Chart.js frontend
+├── server.ts                 # Express dev/prod server + safe proxy to Flask API
+└── README.md
+```
+
+---
+
+## CNN Architecture
+
+Designed for robustness on both MNIST test images and freehand mouse/touchscreen strokes:
+
+| Layer | Configuration | Purpose |
+| :--- | :--- | :--- |
+| Input | `(28, 28, 1)` | Normalized grayscale image `[0.0, 1.0]` |
+| Augmentation | Rotation `±6%`, Shift `±8%`, Zoom `±8%` | Training-only invariance for freehand input |
+| Conv2D + BatchNorm | 32 filters, `3×3`, ReLU, `same` | Low-level edge & stroke extraction |
+| Conv2D | 32 filters, `3×3`, ReLU, `same` | Combined local contour features |
+| MaxPooling2D + Dropout | `2×2` pool, `Dropout(0.25)` | Spatial downsampling & regularization |
+| Conv2D + BatchNorm | 64 filters, `3×3`, ReLU, `same` | Mid-level curves, loops & intersections |
+| Conv2D | 64 filters, `3×3`, ReLU, `same` | Higher-level digit topology |
+| MaxPooling2D + Dropout | `2×2` pool, `Dropout(0.25)` | Dimensionality reduction & regularization |
+| Flatten | `7 × 7 × 64 = 3,136` | Converts feature maps to 1D vector |
+| Dense + BatchNorm | 128 units, ReLU | High-level digit feature combination |
+| Dropout | `0.50` | Prevents overfitting in dense head |
+| Dense (Output) | 10 units, Softmax | Class probability distribution (`0–9`) |
+
+---
+
+## Quick Start (Local Setup)
+
+### 1. Set Up the Python Environment
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate        # On Windows: .venv\Scripts\activate
+pip install -r backend/requirements.txt
+```
+
+### 2. Train the CNN Model on MNIST
+
+```bash
+python backend/train_model.py --epochs 12 --batch-size 128
+```
+
+This script will:
+1. Download the official MNIST dataset (`60,000` train / `10,000` test images).
+2. Train the CNN with `EarlyStopping`, `ReduceLROnPlateau`, and `ModelCheckpoint`.
+3. Save the best checkpoint to **`backend/digit_model.keras`**.
+4. Evaluate on the untouched `10,000`-image MNIST test set and save real metrics, training curves, confusion matrix, and per-class precision/recall/F1 to **`backend/model_metrics.json`**.
+5. Save 10 authentic MNIST sample PNGs to **`backend/samples/`**.
+
+### 3. Run the Flask API Server
+
+```bash
+python backend/app.py
+```
+
+By default, Flask listens on `http://127.0.0.1:5000`.
+
+### 4. Run the Automated Tests
+
+```bash
+pytest backend/test_api.py -v
+```
+
+### 5. Run the React Frontend
+
+In a second terminal:
+
+```bash
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`. The Express server automatically proxies `/api/*` requests to `FLASK_API_URL` (default `http://127.0.0.1:5000`).
+
+---
+
+## API Reference
+
+### `GET /api/health`
+Returns server connectivity, TensorFlow version, and whether `digit_model.keras` and `model_metrics.json` are loaded.
+
+### `POST /api/predict`
+Accepts either:
+- **Multipart Form-Data:** `file` (`png`, `jpg`, `jpeg`, `webp`, `bmp`, max 5 MB)
+- **JSON Body:** `{ "image": "data:image/png;base64,..." }`
+
+Returns:
+```json
+{
+  "predicted_digit": 7,
+  "confidence": 0.99412,
+  "confidence_percent": 99.41,
+  "probabilities": [0.0001, "..."],
+  "inference_time_ms": 18.4,
+  "preprocessing": {
+    "original_width": 280,
+    "original_height": 280,
+    "inverted": false,
+    "active_pixels": 114,
+    "mean_intensity": 0.1421,
+    "center_of_mass": { "x": 13.5, "y": 13.6 },
+    "tensor_shape": [1, 28, 28, 1],
+    "preview_28x28": [[0.0, "..."]]
+  }
+}
+```
+
+### `GET /api/metrics`
+Returns the actual evaluation JSON generated by `backend/train_model.py` (`404` if not yet trained).
+
+### `GET /api/model-info`
+Returns live layer-by-layer metadata inspected directly from the loaded Keras model.
+
+---
+
+## Sample Test Cases
+
+| Case | Input Type | Expected Behavior |
+| :--- | :--- | :--- |
+| TC-01 | Clean white-on-black canvas digit (`0–9`) | Returns predicted digit, 10 probabilities summing to ~`1.0`, `inverted: false` |
+| TC-02 | Uploaded photo (black ink on white paper) | Automatically inverts polarity (`inverted: true`), crops, centers, and predicts |
+| TC-03 | Transparent RGBA canvas PNG | Composites onto uniform background without losing strokes |
+| TC-04 | Blank canvas / uniform image | Rejects with HTTP `400` and descriptive error message |
+| TC-05 | Invalid file format or corrupted base64 | Rejects with HTTP `400` without crashing |
+| TC-06 | Oversized file (`> 5 MB`) | Rejects with HTTP `413` |
